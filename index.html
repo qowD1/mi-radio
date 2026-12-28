@@ -10,7 +10,8 @@ const RADIO = {
   nombre: "Mi Radio en Vivo",
   lema: "Música a toda hora",
   carpeta: "musica",      // carpeta donde subes tus MP3
-  canciones: []           // opcional: enlaces directos a MP3, ["https://.../tema.mp3"]
+  catalogoLibre: true,    // false = solo tus canciones
+  canciones: ["musica/Avenida_Neon.mp3","musica/Brisa_de_Costa.mp3","musica/Cumbia_de_la_Esquina.mp3","musica/Lluvia_en_la_Ventana.mp3"]
 };
 /* ============================== */
 </script>
@@ -46,6 +47,7 @@ main{position:relative;z-index:0}
 .vivo .estado{color:var(--rojo)}.vivo .estado i{background:var(--rojo)}
 .auto .estado i{background:var(--mar)}
 #tema{font:400 23px/1.15 "Lilita One",Rubik,sans-serif;overflow-wrap:anywhere}
+#artista{font-size:14px;overflow-wrap:anywhere}
 .frente{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:center;margin-top:20px}
 .bocina{height:150px;border-radius:18px;background:radial-gradient(circle,var(--tinta) 0 3px,transparent 3.6px) 0 0/14px 14px,var(--mar2);box-shadow:inset 0 5px 0 #05595b}
 #play{width:126px;height:126px;border-radius:50%;padding:0;background:var(--rojo);box-shadow:inset 0 5px 0 #f2566c,inset 0 -8px 0 #a30a22,0 0 0 8px var(--crema)}
@@ -60,6 +62,7 @@ main{position:relative;z-index:0}
   <div class="cuadrante" aria-live="polite">
     <div class="estado"><i></i><span id="estado">Apagada</span></div>
     <div id="tema">Toca el botón rojo para escuchar</div>
+    <div id="artista"></div>
     <span class="aguja" id="aguja"></span>
   </div>
   <div class="frente"><div class="bocina"></div>
@@ -67,6 +70,7 @@ main{position:relative;z-index:0}
 </section>
 <div class="acc"><button id="compartir">Compartir la radio</button><button id="otra" class="claro" hidden>Otra canción</button></div>
 <section id="sPrevias" hidden style="margin-top:30px"><h2>Ya sonaron</h2><ul id="previas"></ul></section>
+<p style="margin-top:30px"><a href="creditos.html" style="color:inherit">Artistas y licencias de la música</a></p>
 <audio id="a" playsinline></audio>
 </main>
 
@@ -104,6 +108,7 @@ main{position:relative;z-index:0}
 </div>
 </main>
 
+<script src="catalogo.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 {
@@ -119,38 +124,38 @@ const musical=s=>s.replace(/(a=fmtp:\d+ [^\r\n]*useinbandfec=1)/g,'$1;stereo=1;s
 
 /* ---------- OYENTE ---------- */
 function oyente(){
-  const a=$('a');let on=false,modo='',lista=[],bolsa=[],actual='',fallos=0,previas=[];
+  const a=$('a');let on=false,modo='',lista=[],puestas=new Set(),actual='',fallos=0,perro=0,previas=[];
   let peer,con,flujo=null,enVivo=false,titulo='',visto=0,turno=0;
   const SIL='data:audio/wav;base64,UklGRiUAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQEAAACA';
-  const pinta=(m,e,t)=>{modo=m;$('radio').className='radio '+m;$('estado').textContent=e;$('tema').textContent=t;
+  const pinta=(m,e,t,ar='')=>{modo=m;$('artista').textContent=ar;$('radio').className='radio '+m;$('estado').textContent=e;$('tema').textContent=t;
     $('aguja').style.left=m==='vivo'?'86%':m==='auto'?18+Math.random()*50+'%':'12%';$('otra').hidden=m!=='auto';
-    if('mediaSession' in navigator&&window.MediaMetadata)navigator.mediaSession.metadata=new MediaMetadata({title:t,artist:RADIO.nombre})};
+    if('mediaSession' in navigator&&window.MediaMetadata)navigator.mediaSession.metadata=new MediaMetadata({title:t,artist:ar||RADIO.nombre})};
   const boton=()=>{$('ico').setAttribute('d',on?'M6 5h4v14H6zM14 5h4v14h-4z':'M7 4v16l14-8z');$('play').setAttribute('aria-label',on?'Detener':'Escuchar')};
 
   async function cargar(){
-    let l=RADIO.canciones.map(u=>({u,n:limpio(decodeURIComponent(u.split('/').pop().split('?')[0]))}));
+    const suma=l=>{for(const x of l)if(!lista.some(y=>y.u===x.u))lista.push(x)};
+    suma(RADIO.canciones.map(u=>({u,n:limpio(decodeURIComponent(u.split('/').pop().split('?')[0]))})));
     const m=location.hostname.match(/^([^.]+)\.github\.io$/i);
-    if(m){
-      const k='lista:'+ID;let c=null;try{c=JSON.parse(localStorage.getItem(k))}catch{}
-      let n=c&&c.n;
-      if(!c||Date.now()-c.t>6e5)try{
-        const repo=ruta.split('/')[1]||location.hostname;
-        const r=await fetch(`https://api.github.com/repos/${m[1]}/${repo}/contents/${encodeURIComponent(RADIO.carpeta)}`);
-        if(r.ok){n=(await r.json()).map(f=>f.name).filter(x=>/\.(mp3|m4a|aac|ogg|wav)$/i.test(x));
-          try{localStorage.setItem(k,JSON.stringify({t:Date.now(),n}))}catch{}}
-      }catch{}
-      l=l.concat((n||[]).map(x=>({u:RADIO.carpeta+'/'+encodeURIComponent(x),n:limpio(x)})));
+    if(m){ // descubre lo que subas después a tu carpeta; si GitHub no responde, sigue con lo demás
+      const repo=ruta.split('/')[1]||location.hostname;
+      fetch(`https://api.github.com/repos/${m[1]}/${repo}/contents/${encodeURIComponent(RADIO.carpeta)}`).then(r=>r.ok?r.json():[]).then(j=>
+        suma(j.map(f=>f.name).filter(x=>/\.(mp3|m4a|aac|ogg|wav)$/i.test(x)).map(x=>({u:RADIO.carpeta+'/'+encodeURIComponent(x),n:limpio(x)})))).catch(()=>{});
     }
-    lista=l;
+    if(RADIO.catalogoLibre&&window.leerDisco){ // discos libres, en orden al azar y de tres en tres
+      const q=DISCOS.map(d=>[Math.random(),d]).sort((x,y)=>x[0]-y[0]).map(x=>x[1]);
+      const uno=async()=>{while(q.length){try{const d=await leerDisco(q.pop());suma(d.c.map(c=>({u:urlCancion(d.id,c.f),n:c.n,ar:c.a,x:1})))}catch{}}};
+      uno();uno();uno();
+    }
   }
-  async function azar(){
-    if(!on)return;const mio=++turno;await listo;if(!on||mio!==turno)return;
-    if(!lista.length||fallos>=5){pinta('','En espera','Aún no hay canciones automáticas');return}
-    if(!bolsa.length){bolsa=lista.slice();for(let i=bolsa.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[bolsa[i],bolsa[j]]=[bolsa[j],bolsa[i]]}
-      if(bolsa.length>1&&bolsa.at(-1).n===actual)bolsa.unshift(bolsa.pop())}
-    const s=bolsa.pop();
+  function azar(){
+    if(!on)return;turno++;clearTimeout(perro);
+    if(!lista.length||fallos>=12){pinta('','En espera','No se pudo cargar la música. Revisa tu internet y toca de nuevo.');on=false;boton();return}
+    let l=lista.filter(s=>!puestas.has(s.u)&&(fallos<4||!s.x)); // si el catálogo falla, usa tus canciones
+    if(!l.length){puestas.clear();l=lista.filter(s=>fallos<4||!s.x);if(!l.length)l=lista}
+    const s=l[Math.floor(Math.random()*l.length)];puestas.add(s.u);
     if(actual){previas=[actual,...previas].slice(0,5);$('sPrevias').hidden=false;$('previas').replaceChildren(...previas.map(x=>{const li=document.createElement('li');li.textContent=x;return li}))}
-    actual=s.n;a.srcObject=null;a.src=s.u;pinta('auto','Música automática',s.n);sonar();
+    actual=s.n+(s.ar?' · '+s.ar:'');a.srcObject=null;a.src=s.u;pinta('auto','Música automática',s.n,s.ar);sonar();
+    const t=turno;perro=setTimeout(()=>{if(on&&modo==='auto'&&t===turno&&a.currentTime===0){fallos++;azar()}},15000);
   }
   const sonar=()=>a.play().catch(e=>{if(e.name==='NotAllowedError'){on=false;boton();pinta('','En pausa','Toca el botón para continuar')}});
   function decidir(){
@@ -174,15 +179,15 @@ function oyente(){
     c.on('data',d=>{if(c!==con||!d)return;visto=Date.now();enVivo=!!d.vivo;titulo=String(d.titulo||'').slice(0,200);decidir()});
     c.on('close',()=>{if(c===con)perdida()});
   }
-  let listo=cargar();
+  cargar();
+  a.onplaying=()=>{if(modo==='auto')fallos=0};
   setInterval(()=>{if(con&&con.open&&visto&&Date.now()-visto>10000)perdida()},2000);
   setInterval(buscar,12000);
-  setInterval(()=>{if(on)listo=cargar()},9e5);
   a.onended=()=>{if(modo==='auto'){fallos=0;azar()}};
   a.onerror=()=>{if(modo==='auto'){fallos++;azar()}};
   $('otra').onclick=()=>{fallos=0;azar()};
   $('play').onclick=()=>{
-    on=!on;boton();turno++;
+    on=!on;boton();turno++;clearTimeout(perro);
     if(on){fallos=0;visto=0;a.srcObject=null;a.src=SIL;a.play().catch(()=>{}); // desbloquea el audio en el teléfono
       pinta('','Sintonizando','Un momento…');buscar();
       const t=turno;setTimeout(()=>{if(on&&modo===''&&t===turno)azar()},3000)}

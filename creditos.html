@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Artistas y licencias</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#ffc629;color:#1c1730;font:16px/1.5 Rubik,system-ui,sans-serif}main{max-width:640px;margin:auto;padding:28px 18px 48px}h1{font-size:34px;line-height:1.05;margin:16px 0 8px}a{color:inherit}ul{list-style:none;padding:0}li{border-top:2px solid #e0a500;padding:12px 0;overflow-wrap:anywhere}</style></head>
+<body><main><a href="./">Volver a la radio</a><h1>Artistas y licencias</h1>
+<p>La música libre viene de Internet Archive. Cada disco conserva los derechos y la licencia que indica su autor; aquí suena sin cambios.</p>
+<p id="total">Cargando…</p><ul id="l"></ul></main>
+<script src="catalogo.js"></script><script>
+{let n=0,ok=0,mal=0;const q=DISCOS.slice(),pon=()=>document.getElementById('total').textContent=n+' canciones de '+ok+' discos'+(mal?' ('+mal+' no disponibles ahora)':'')+(q.length?'…':'.');
+const w=async()=>{while(q.length){const id=q.shift();try{const d=await leerDisco(id);if(!d.c.length)throw 0;n+=d.c.length;ok++;
+const li=document.createElement('li'),a=document.createElement('a'),b=document.createElement('a');a.href='https://archive.org/details/'+id;a.textContent=d.disco;b.href=d.lic;
+b.textContent='CC '+(d.lic.includes('zero')?'0':(d.lic.match(/licenses\/([^/]+\/[\d.]+)/)||['',''])[1].replace('/',' ').toUpperCase());
+li.append(a,document.createElement('br'),(d.artista||'Varios artistas')+' · '+d.c.length+' canciones · ',b);document.getElementById('l').append(li)}catch{mal++}pon()}};w();w();w();}
+</script></body></html>
