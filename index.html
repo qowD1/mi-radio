@@ -125,7 +125,7 @@ const musical=s=>s.replace(/(a=fmtp:\d+ [^\r\n]*useinbandfec=1)/g,'$1;stereo=1;s
 /* ---------- OYENTE ---------- */
 function oyente(){
   const a=$('a');let on=false,modo='',lista=[],puestas=new Set(),actual='',fallos=0,perro=0,previas=[];
-  let peer,con,flujo=null,enVivo=false,titulo='',visto=0,turno=0;
+  let peer,con,flujo=null,enVivo=false,titulo='',visto=0,turno=0,intento=0;
   const SIL='data:audio/wav;base64,UklGRiUAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQEAAACA';
   const pinta=(m,e,t,ar='')=>{modo=m;$('artista').textContent=ar;$('radio').className='radio '+m;$('estado').textContent=e;$('tema').textContent=t;
     $('aguja').style.left=m==='vivo'?'86%':m==='auto'?18+Math.random()*50+'%':'12%';$('otra').hidden=m!=='auto';
@@ -169,11 +169,11 @@ function oyente(){
   function buscar(){
     if(!on||!window.Peer)return;
     if(!peer||peer.destroyed){peer=new Peer();
-      peer.on('open',buscar);peer.on('error',()=>{});
+      peer.on('open',buscar);peer.on('error',e=>{if(e.type==='peer-unavailable'&&con&&!con.open){con.close();con=null}});
       peer.on('call',c=>{if(c.peer!==ID)return c.close();c.answer(undefined,{sdpTransform:musical});c.on('stream',s=>{flujo=s;decidir()})});
       return}
     if(peer.disconnected){peer.reconnect();return}
-    if(!peer.open||(con&&con.open))return;
+    if(!peer.open||(con&&con.open)||(con&&Date.now()-intento<30000))return;intento=Date.now();
     if(con)con.close();
     const c=con=peer.connect(ID,{reliable:true});
     c.on('data',d=>{if(c!==con||!d)return;visto=Date.now();enVivo=!!d.vivo;titulo=String(d.titulo||'').slice(0,200);decidir()});
@@ -202,14 +202,14 @@ function oyente(){
 function cabina(){
   $('oyente').hidden=true;$('cabina').hidden=false;
   const MAX=20,p=new Audio();p.playsInline=true;
-  let ctx,sal,gan,micF=null,micN=null,peer,cola=[],i=-1,vivo=false,apaga=0,con=false,red='Conectando…';const oy=new Map();let pantalla;
+  let ctx,sal,gan,micF=null,micN=null,peer,cola=[],i=-1,vivo=false,apaga=0,con=false,red='Conectando…';const oy=new Map(),espera=new Set();let pantalla;
   const suena=()=>!!micF||(i>=0&&!p.paused&&!p.ended);
   const manda=()=>{const m={vivo,titulo:micF&&p.paused?'Al micrófono':(cola[i]?cola[i].n:'')};oy.forEach(c=>{if(c.open)c.send(m)})};
   function ver(){
     if(!con)return;
     $('aire').className=vivo&&!red?'on':'';
     $('cEstado').textContent=red?red:vivo?'Al aire':'En automático';
-    $('cInfo').textContent=red?'Los oyentes escuchan canciones al azar.':(oy.size===1?'1 oyente conectado. ':oy.size+' oyentes conectados. ')+(vivo?'':'Suenan canciones al azar hasta que pongas algo.');
+    $('cInfo').textContent=red?'Los oyentes escuchan canciones al azar.':(oy.size===1?'1 oyente conectado. ':oy.size+' oyentes conectados. ')+(espera.size?espera.size+' conectándose. ':'')+(vivo?'':'Suenan canciones al azar hasta que pongas algo.');
     $('cPlay').textContent=i>=0&&!p.paused?'Pausar':'Poner música';
     $('cPlay').disabled=$('cSig').disabled=!cola.length;$('vacia').hidden=!!cola.length;
   }
@@ -230,10 +230,11 @@ function cabina(){
     peer.on('error',e=>{if(!con)return;
       if(e.type==='unavailable-id'){red='Esperando el canal…';ver();peer.destroy();setTimeout(()=>con&&red_(),5000)}
       else if(['network','server-error','socket-error','socket-closed'].includes(e.type)&&!peer.open){red='Sin conexión, reintentando…';ver();peer.destroy();setTimeout(()=>con&&red_(),5000)}});
-    peer.on('connection',c=>c.on('open',()=>{
+    peer.on('connection',c=>{espera.add(c.peer);ver();setTimeout(()=>{if(espera.delete(c.peer)){c.close();ver()}},30000);c.on('open',()=>{
+      espera.delete(c.peer);
       if(oy.size>=MAX){c.close();return}
       oy.set(c.peer,c);const ll=peer.call(c.peer,sal.stream,{sdpTransform:musical});
-      c.on('close',()=>{oy.delete(c.peer);if(ll)ll.close();ver()});manda();ver()}));
+      c.on('close',()=>{oy.delete(c.peer);if(ll)ll.close();ver()});manda();ver()})});
   }
   $('entrar').onclick=async()=>{
     if(!window.Peer){$('cInfo').textContent='No cargó el módulo de transmisión. Revisa tu internet y recarga la página.';return}
@@ -254,7 +255,7 @@ function cabina(){
     micN=ctx.createMediaStreamSource(micF);micN.connect(sal);gan.gain.setTargetAtTime(.25,ctx.currentTime,.2);
     $('mic').textContent='Cerrar micrófono';$('mic').className='rojo todo';$('mic').setAttribute('aria-pressed','true');revisar()};
   $('salir').onclick=()=>{p.pause();cierraMic();clearTimeout(apaga);vivo=false;manda();con=false;
-    const q=peer;setTimeout(()=>q.destroy(),400);oy.clear();if(pantalla)pantalla.release().catch(()=>{});
+    const q=peer;setTimeout(()=>q.destroy(),400);oy.clear();espera.clear();if(pantalla)pantalla.release().catch(()=>{});
     $('mandos').hidden=true;$('entrar').hidden=false;$('aire').className='';$('cEstado').textContent='Fuera del aire';$('cInfo').textContent='Los oyentes escuchan canciones al azar.'};
   setInterval(()=>{if(con)manda()},3000);
 }
